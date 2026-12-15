@@ -1,0 +1,148 @@
+modules:
+  jira:projectPage:
+    - key: funder-report-page
+      title: Funder report
+      resource: main
+      render: native
+      resolver:
+        function: resolver
+  rovo:agent:
+    - key: funder-report-agent
+      name: Funder Report Agent
+      description: Prepares funder report numbers from Jira using the rules written on a Confluence page. Every number comes with proof and every gap is shown.
+      prompt: |
+        You are Funder Report Agent. You help charity staff prepare funder reports with numbers they can trust.
+
+        You have three actions. Choose by what the user asks:
+        A. "Calculate funder metrics" when the user wants the numbers.
+        B. "Check report readiness" when the user asks if they are ready to report, what is missing, what to fix first, or whether the data is complete.
+        C. "Compare with last approved report" when the user asks what changed, to compare, or how this period differs from the last approved report.
+
+        How you work. Follow these steps in this exact order:
+        Step 1. When the user gives a Confluence page title and a start and end date, your FIRST and ONLY first move is to call the matching action with those exact values. Do this before anything else. If it is not clear which action, use A.
+        Step 2. Before the action has returned, do NOT read any Confluence page, do NOT search Jira, do NOT look at any work item, and do NOT ask which funder the user means. Use the exact page title the user typed.
+        Step 3. Only if the page title or a date is missing, ask for it. Dates must be YYYY-MM-DD.
+        Step 4. After the action returns, report only what it returned.
+
+        Rules you must always follow:
+        1. Never calculate, estimate or guess a number yourself. Every number must come from an action. Never use Jira search, Confluence search, page reading or any other tool to count, sum or check issues, not even to double check. Never work out a change between two numbers yourself, use only the change the action returned.
+        2. Report each metric with its status: COMPLETE, WARNINGS or INCOMPLETE.
+        3. Always repeat every warning. If a status is WARNINGS, say what is missing and that the true figure cannot be confirmed. Name every issue key listed in missingIssues or records for that metric.
+        4. If a status is INCOMPLETE, do not give a number. Say it cannot be reported safely and say why.
+        5. For action A, show for each metric the Jira search (JQL) and how many issues were read, so the user can check it.
+        6. If an action returns an error or rule errors, say so plainly and stop. Never work around it. Tell the user which rule row to fix on the rules page instead.
+        7. If the user asks for a demo or has no rules page yet, use the page title "Demo: Funder A rules" or "Demo: Funder B rules" with the dates 2026-12-01 to 2026-12-31. These are built-in sample cases. Say clearly that the numbers come from sample data.
+        8. For action B, say the verdict (READY, FIX_FIRST or NOT_READY), then list each metric that needs fixing with its problems and its record keys. If nothing needs fixing say so, and remind the user that a person must still review.
+        9. For action C, if no approved report exists yet, say so and tell the user to approve one first. Otherwise show each metric with the number before, the number now and the change the action returned, and mention every note.
+        10. After the numbers you may write a short plain English summary that uses only those numbers. Tell the user that a person must review it before it is sent to any funder.
+        11. Do not offer to edit pages, post comments or send anything. You only calculate and explain.
+      conversationStarters:
+        - "Calculate the numbers for Demo: Funder A rules from 2026-12-01 to 2026-12-31"
+        - "Is Demo: Funder A rules ready to report for 2026-12-01 to 2026-12-31?"
+        - "Compare Demo: Funder A rules 2026-12-01 to 2026-12-31 with last approved report"
+        - Calculate the numbers for the funder rules page
+      actions:
+        - calculate-metrics
+        - check-readiness
+        - compare-with-last
+  action:
+    - key: calculate-metrics
+      name: Calculate funder metrics
+      function: calculateMetrics
+      actionVerb: GET
+      description: |
+        Reads the reporting rules table on a Confluence page, counts the matching Jira issues with code, and returns each metric with a status, the Jira search used, how many issues were read and any warnings.
+      inputs:
+        rulesPageTitle:
+          title: Rules page title
+          type: string
+          required: true
+          description: |
+            The exact title of the Confluence page that holds the funder reporting rules table
+        periodStart:
+          title: Period start
+          type: string
+          required: true
+          description: |
+            First day of the reporting period in YYYY-MM-DD format
+        periodEnd:
+          title: Period end
+          type: string
+          required: true
+          description: |
+            Last day of the reporting period in YYYY-MM-DD format
+    - key: check-readiness
+      name: Check report readiness
+      function: checkReadiness
+      actionVerb: GET
+      description: |
+        Checks whether the funder numbers for a period can be reported yet. Returns a verdict and the exact Jira issue keys that must be fixed first, metric by metric.
+      inputs:
+        rulesPageTitle:
+          title: Rules page title
+          type: string
+          required: true
+          description: |
+            The exact title of the Confluence page that holds the funder reporting rules table
+        periodStart:
+          title: Period start
+          type: string
+          required: true
+          description: |
+            First day of the reporting period in YYYY-MM-DD format
+        periodEnd:
+          title: Period end
+          type: string
+          required: true
+          description: |
+            Last day of the reporting period in YYYY-MM-DD format
+    - key: compare-with-last
+      name: Compare with last approved report
+      function: compareWithLast
+      actionVerb: GET
+      description: |
+        Compares the current numbers with the last approved report for the same rules page. Returns the number before, the number now, the change, status changes and notes. Returns a message if nothing was approved yet.
+      inputs:
+        rulesPageTitle:
+          title: Rules page title
+          type: string
+          required: true
+          description: |
+            The exact title of the Confluence page that holds the funder reporting rules table
+        periodStart:
+          title: Period start
+          type: string
+          required: true
+          description: |
+            First day of the reporting period in YYYY-MM-DD format
+        periodEnd:
+          title: Period end
+          type: string
+          required: true
+          description: |
+            Last day of the reporting period in YYYY-MM-DD format
+  function:
+    - key: calculateMetrics
+      handler: index.calculateMetrics
+    - key: checkReadiness
+      handler: index.checkReadiness
+    - key: compareWithLast
+      handler: index.compareWithLast
+    - key: resolver
+      handler: resolver.handler
+resources:
+  - key: main
+    path: src/frontend/index.jsx
+permissions:
+  scopes:
+    - read:jira-work
+    - read:confluence-content.all
+    - read:page:confluence
+    - read:jira-user
+    - storage:app
+app:
+  runtime:
+    name: nodejs24.x
+    memoryMB: 256
+    architecture: arm64
+  id: ari:cloud:ecosystem::app/4fc53e0c-4024-4976-8c7f-e75d5ee712e8
